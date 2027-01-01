@@ -1,0 +1,31 @@
+on: push
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: ⬇️ Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: ⎔ Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: ⎔ Setup node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: 📥 Download deps
+        run: pnpm i
+
+      - name: 🧮 Setup Z3
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/z3.zip" https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-x64-glibc-2.43.zip
+          echo "fad139a681b8cbf5bb3a26e910238235b4a7a6e4dff592e76dc15321f128740e  $RUNNER_TEMP/z3.zip" | sha256sum -c
+          unzip -q -j "$RUNNER_TEMP/z3.zip" "*/bin/z3" -d "$RUNNER_TEMP/z3"
+          echo "$RUNNER_TEMP/z3" >> "$GITHUB_PATH"
+
+      - name: 🧪 Run test script
+        run: pnpm test
