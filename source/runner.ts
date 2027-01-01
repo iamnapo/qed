@@ -22,8 +22,20 @@ export type Runner = {
 };
 
 const STUCK = 10_000;
+const TICKS = 10;
 const runners = new Map<string, Runner>();
 const live = new Set<ChildProcess>();
+
+export const countdown = (limit: number, stop: () => void): NodeJS.Timeout => {
+	let left = TICKS;
+	const timer = setInterval(() => {
+		left -= 1;
+		if (left > 0) return;
+		clearInterval(timer);
+		stop();
+	}, limit / TICKS);
+	return timer;
+};
 
 export const track = (child: ChildProcess): void => {
 	if (live.size === 0)
@@ -93,8 +105,8 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 		if (!asked) return;
 		if (reply.at !== undefined) {
 			asked.at = reply.at;
-			clearTimeout(asked.timer);
-			asked.timer = setTimeout(stop, STUCK);
+			clearInterval(asked.timer);
+			asked.timer = countdown(STUCK, stop);
 			return;
 		}
 
@@ -116,13 +128,13 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 		next += 1;
 		const { promise, resolve } = Promise.withResolvers<Reply | undefined>();
 		if (!child.connected) return undefined;
-		const asked: Waiting = { resolve, timer: setTimeout(stop, limit), at: undefined };
+		const asked: Waiting = { resolve, timer: countdown(limit, stop), at: undefined };
 		waiting.set(id, asked);
 		child.send({ id, ...message } satisfies Message);
 		try {
 			return await promise;
 		} finally {
-			clearTimeout(asked.timer);
+			clearInterval(asked.timer);
 		}
 	};
 

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
-import { track } from "./runner.ts";
+import { countdown, track } from "./runner.ts";
 
 export type Answer = { answer: "sat" | "unknown" | "unsat"; values: string[]; reason: string };
 
@@ -94,12 +94,12 @@ export class Solver {
 		const marker = `qed-${this.#marker}`;
 		const { promise, resolve } = Promise.withResolvers<string | undefined>();
 		this.#waiting = { marker, resolve };
-		const timer = setTimeout(() => {
+		const timer = countdown(SECONDS * 1000, () => {
 			this.stop();
-		}, SECONDS * 1000);
+		});
 		this.#send(`${text}\n(echo "${marker}")`);
 		const answer = await promise;
-		clearTimeout(timer);
+		clearInterval(timer);
 		return answer;
 	}
 

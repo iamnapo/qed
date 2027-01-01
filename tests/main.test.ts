@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { any, assume, bigint, boolean, int, number, proof } from "../source/index.ts";
 import { findRule, Program } from "../source/reader.ts";
 import { guess } from "../source/resolve.ts";
+import { countdown } from "../source/runner.ts";
 
 import clampPage from "./fixtures/clamp-page.ts";
 import * as maths from "./fixtures/maths.ts";
@@ -1391,6 +1392,18 @@ await test("leaves nothing running when the test's process is killed", async () 
 		started.filter((pid) => isAlive(pid)),
 		[],
 	);
+});
+
+await test("a test that blocks the process doesn't use up the time of a proof", async () => {
+	let isStopped = false;
+	countdown(500, () => {
+		isStopped = true;
+	});
+	const end = performance.now() + 1000;
+	while (performance.now() < end);
+	await setTimeout(100);
+	assert.equal(isStopped, false);
+	while (!isStopped) await setTimeout(10);
 });
 
 await test("a question that takes Z3 too long ends", () => {
