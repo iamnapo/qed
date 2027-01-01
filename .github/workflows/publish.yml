@@ -20,12 +20,15 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          registry-url: "https://registry.npmjs.org"
 
       - name: 📥 Download deps
         run: pnpm i
 
       - name: 🚀 Release to npm
-        run: pnpm publish --no-git-checks
+        run: pnpm publish --no-git-checks --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: ⎔ Setup node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
