@@ -95,6 +95,120 @@ Two inputs often break a rule that looks right:
 - Whole numbers past `2 ** 53` are rounded, so `(n * 3) / 3 === n` is false for some `n`. Add an upper limit.
 - `-0` is equal to `0` for `===`, but not for `assert.equal` from `node:assert/strict`. Use `assert.ok(a === b)` when the difference doesn't matter.
 
+## Examples
+
+A new version of a function gives the same answers as the old one:
+
+```js
+const isLeapOld = (year) => {
+	if (year % 400 === 0) return true;
+	if (year % 100 === 0) return false;
+	return year % 4 === 0;
+};
+
+const isLeap = (year) => year % (year % 100 === 0 ? 400 : 4) === 0;
+
+test(
+	"the new isLeap matches the old one",
+	proof(() => {
+		const year = any(int);
+		assert.ok(isLeap(year) === isLeapOld(year));
+	}),
+);
+```
+
+The shares of a bill add up to the bill, to the cent:
+
+```js
+const split = (cents, people) =>
+	Array.from({ length: people }, (_, index) => Math.floor(cents / people) + (index < cents % people ? 1 : 0));
+
+test(
+	"no cent gets lost",
+	proof(() => {
+		const cents = any(int);
+		const people = any(int);
+		assume(cents >= 0 && cents <= 5000 && people >= 1 && people <= 12);
+		const total = split(cents, people).reduce((sum, share) => sum + share, 0);
+		assert.ok(total === cents);
+	}),
+);
+```
+
+An empty cart is never open:
+
+```js
+const removeItem = (cart) => ({ ...cart, items: cart.items - 1 });
+
+test(
+	"closes when it's empty",
+	proof(() => {
+		const items = any(int);
+		const isOpen = any(boolean);
+		assume(items >= 1);
+		const cart = removeItem({ items, isOpen });
+		assert.ok(cart.items > 0 || !cart.isOpen);
+	}),
+);
+```
+
+This one fails, because removing the last item leaves the cart open:
+
+```
+not true for items = 1, isOpen = true
+
+  assert.ok(cart.items > 0 || !cart.isOpen);
+  at tests/cart.test.js:15:3
+```
+
+A loop gives the same result as its formula:
+
+```js
+const sumTo = (n) => {
+	let sum = 0;
+	for (let i = 1; i <= n; i += 1) sum += i;
+	return sum;
+};
+
+test(
+	"adds up the numbers from 1 to n",
+	proof(() => {
+		const n = any(int);
+		assume(n >= 0 && n <= 1_000_000);
+		assert.ok(sumTo(n) === (n * (n + 1)) / 2);
+	}),
+);
+```
+
+Saving is tried again until it works, and then no more:
+
+```js
+const retry = async (save, tries) => {
+	try {
+		return await save();
+	} catch (error) {
+		if (tries === 1) throw error;
+		return retry(save, tries - 1);
+	}
+};
+
+test(
+	"stops when it works",
+	proof(async () => {
+		const tries = any(int);
+		const failures = any(int);
+		assume(tries >= 1 && tries <= 50 && failures >= 0 && failures < tries);
+		let calls = 0;
+		const save = async () => {
+			calls += 1;
+			if (calls <= failures) throw new Error("offline");
+		};
+		await retry(save, tries);
+		assert.ok(calls === failures + 1);
+	}),
+);
+```
+
 ## What the result means
 
 | Result                            | Meaning                                                                              |
