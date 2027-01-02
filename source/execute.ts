@@ -61,10 +61,7 @@ type Item = { term: string; branch: boolean };
 type Flow = { next: State | undefined; returns: State[]; breaks: State[]; continues: State[] };
 type Loop = DoWhileStatement | ForStatement | WhileStatement;
 type FunctionValue = Extract<Value, { type: "function" }>;
-type Summary = {
-	calls: { state: State; args: Value[] }[];
-	promise: (args: Value[], state: State, node: Node) => Value;
-};
+type Summary = (args: Value[], state: State, node: Node) => Value;
 type Frame = { node: FunctionNode; env: Env | undefined; key: string; summary: Summary | undefined };
 type Round = { test: string; leave: State | undefined; inside: State; ends: State[]; flow: Flow };
 
@@ -204,9 +201,6 @@ export class Executor {
 			node,
 			name: (term, sort) => this.#name(term, sort),
 			fresh: (sort) => this.fresh(sort),
-			fact: (term) => {
-				state.learn(term);
-			},
 			need: (goal, kind, why, divisor) => {
 				this.#need(state, goal, kind, why, node, divisor);
 			},
@@ -910,7 +904,7 @@ export class Executor {
 		const again = this.#frames.findLast((frame) => frame.node === code.node);
 		if (again?.summary && again.env !== code.env)
 			throw new Unknown(`can't follow how \`${program.textOf(node)}\` calls itself`, node, SMALLER);
-		if (again?.summary) return again.summary.promise(args, state, node);
+		if (again?.summary) return again.summary(args, state, node);
 		const key
 			= this.#frames.find((frame) => frame.node === code.node)?.key
 				?? `${this.#frames.at(-1)?.key ?? ""}>${this.#ids.get(node)}`;
@@ -1505,10 +1499,10 @@ export class Executor {
 			const values = args.map((value, index) => this.#anything(value, head, ids[index]?.name ?? ""));
 			const read = reader(values, head);
 			for (const fact of kept.before) head.learn(this.#name(fact.term(read), "Bool"));
-			const calls: Summary["calls"] = [];
+			const calls: { state: State; args: Value[] }[] = [];
 			const level = this.#frames.length;
 			let length = 1;
-			const promise: Summary["promise"] = (inner, where, at) => {
+			const promise: Summary = (inner, where, at) => {
 				if (inner.length !== args.length || inner.some(({ type }, index) => type !== args[index]?.type))
 					throw new Unknown(`can't follow how \`${name}\` calls itself`, at, SMALLER);
 				for (const [cell, value] of state.store)
@@ -1524,7 +1518,7 @@ export class Executor {
 				return result;
 			};
 
-			this.#frames.push({ node: code.node, env: code.env, key, summary: { calls, promise } });
+			this.#frames.push({ node: code.node, env: code.env, key, summary: promise });
 			const start = new Map(head.store);
 			let ends: State[];
 			try {

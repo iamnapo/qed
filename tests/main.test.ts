@@ -43,7 +43,7 @@ const messageOf = async (proved: Proof): Promise<string> => {
 	return "proved";
 };
 
-const folder = mkdtempSync(path.join(tmpdir(), "qed-"));
+const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "qed-")));
 process.once("exit", () => {
 	rmSync(folder, { recursive: true, force: true });
 });
@@ -681,6 +681,96 @@ await test("a cheater with strings and arrays, also when there are too many inpu
 		),
 		/^not true for n = 43209\n/,
 	);
+});
+
+await test("a failure shows the message of an error, empty values and the line that throws", () => {
+	const { output } = runFile(`${HEAD}
+		const first = (n) => { if (n > 3) throw "bad"; return n; };
+		const second = (n) => { if ([n][0] > 3) throw "bad"; return n; };
+		test("message", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 10);
+			const nothing = null;
+			const pair = [NaN, n];
+			assert.ok(nothing !== null || pair[1] < 5, new RangeError("too large"));
+		}));
+		test("line", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 10);
+			try { first(n); } catch {}
+			assert.ok(second(n) > 0);
+		}));
+		test("again", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 10);
+			try { second(n); } catch {}
+			if ([n][0] > 3) throw "bad";
+			assert.ok(n > 0);
+		}));
+		test("rethrown", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 10);
+			try { second(n); } catch (error) { throw error; }
+			assert.ok(n > 0);
+		}));
+		test("finally", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 10);
+			let open = 1;
+			try {
+				if (n > 3) throw new RangeError("late");
+			} finally {
+				open -= 1;
+			}
+			assert.ok(open === 0);
+		}));
+		const find = (list) => {
+			let i = 0;
+			while (list[i].x !== 5) {
+				i += 1;
+			}
+			return i;
+		};
+		const steps = (list) => {
+			let count = 0;
+			for (let i = 0; i < 5; i += list[i].y.z) {
+				count += 1;
+			}
+			return count;
+		};
+		const read = (list) =>
+			list[1].w;
+		test("while", proof(() => { const n = any(int); assume(n >= 1 && n <= 4); assert.ok(find([{ x: n }]) >= 0); }));
+		test("update", proof(() => { const n = any(int); assume(n >= 1 && n <= 4); assert.ok(steps([{ x: n }]) >= 0); }));
+		test("arrow", proof(() => { const n = any(int); assume(n >= 1 && n <= 4); assert.ok(read([{ x: n }]) >= 0); }));
+		test("update with many inputs", proof(() => {
+			const n = any(bigint);
+			assume(n >= 0n);
+			let sum = 0n;
+			for (let i = 10n; i > 0n; i -= 12n / (n - 7n)) {
+				sum += 1n;
+				if (sum > 3n) break;
+			}
+			assert.ok(sum >= 0n);
+		}));
+		test("changed and long lists", proof(() => {
+			const n = any(int);
+			assume(n >= 1 && n <= 9);
+			const items = [n];
+			items.push(n + 1);
+			const long = Array.from({ length: 50_000 }, () => n);
+			assert.ok(items.length === 1);
+		}));
+	`);
+	assert.match(output, /not true for n = 5: too large\n[^]*nothing = null\n\s+pair = \[NaN, 5\]/);
+	assert.equal(output.match(/throws bad for n = 4\n\s+const second = /g)?.length, 2, output);
+	assert.match(output, /throws bad for n = 4\n\s+if \(\[n\]\[0\] > 3\) throw/);
+	assert.match(output, /throws RangeError: late for n = 4\n\s+if \(n > 3\) throw/);
+	assert.match(output, /reading 'x'\) for n = 1\n\s+while \(/);
+	assert.match(output, /reading 'z'\) for n = 1\n\s+for \(/);
+	assert.match(output, /reading 'w'\) for n = 1\n\s+list\[1\]\.w;/);
+	assert.match(output, /Division by zero for n = 7n\n\s+for \(/);
+	assert.match(output, /items = \[1, 2\]\n\s+long = \[1, [1, ]{980,}…\n/);
 });
 
 await test("counts the calls that go through a method of an array", async () => {
@@ -1411,7 +1501,7 @@ await test("a test that blocks the process doesn't use up the time of a proof", 
 await test("a request that waits for others doesn't use up its time", async () => {
 	const file = path.join(folder, "busy.mjs");
 	writeFileSync(file, "export {};");
-	const url = pathToFileURL(realpathSync(file)).href;
+	const url = pathToFileURL(file).href;
 	const code = "() => { const end = Date.now() + 700; while (Date.now() < end); }";
 	const runner = runnerFor(url);
 	await runner.loaded;
@@ -1431,7 +1521,14 @@ await test("a request that waits for others doesn't use up its time", async () =
 
 await test("requests to a process that stopped end", async () => {
 	const file = path.join(folder, "stops.mjs");
-	writeFileSync(file, "setTimeout(() => process.exit(), 100);");
+	writeFileSync(
+		file,
+		`
+		import { proof } from ${JSON.stringify(QED)};
+		const timer = setTimeout(() => process.exit(), 100);
+		proof(() => timer);
+	`,
+	);
 	const runner = runnerFor(pathToFileURL(file).href);
 	await runner.loaded;
 	const end = performance.now() + 1000;

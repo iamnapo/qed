@@ -127,7 +127,6 @@ const contextFor = (needs: string[]): Context => ({
 	node: { start: 0, end: 0, type: "Literal" },
 	name: (term) => term,
 	fresh: () => "0",
-	fact: String,
 	need: (goal) => {
 		needs.push(goal);
 	},

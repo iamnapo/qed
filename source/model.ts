@@ -28,7 +28,6 @@ export type Context = {
 	node: Node;
 	name: (term: string, sort: string) => string;
 	fresh: (sort: string) => string;
-	fact: (term: string) => void;
 	need: (goal: string, kind: Kind, why: string, divisor?: bigint) => void;
 	note: (limit: string) => void;
 };
@@ -38,7 +37,6 @@ export type Numbers = {
 	constant: (value: number) => NumberValue;
 	input: (type: "int" | "number", term: string) => string;
 	plain: (value: NumberValue, context: Context) => NumberValue;
-	same: (left: NumberValue, right: NumberValue) => string;
 	negate: (value: NumberValue, context: Context) => NumberValue;
 	binary: (operator: string, left: NumberValue, right: NumberValue, context: Context) => NumberValue;
 	compare: (operator: string, left: NumberValue, right: NumberValue, context: Context) => string;
@@ -184,7 +182,6 @@ export const whole: Numbers = {
 	constant: (value) => ({ type: "number", term: isWhole(value) ? literal(value) : "", constant: value }),
 	input: (_type, term) => `(and (<= (- ${LIMIT - 1n}) ${term}) (<= ${term} ${LIMIT - 1n}))`,
 	plain: (value, context) => asNumber(plainTerm(value, context)),
-	same: (left, right) => `(= ${left.term} ${right.term})`,
 	negate: (value, context) =>
 		value.constant === undefined
 			? asNumber(context.name(`(- ${plainTerm(value, context)})`, "Int"))
@@ -325,7 +322,6 @@ export const double: Numbers = {
 	constant: (value) => ({ type: "number", term: doubleLiteral(value), constant: value }),
 	input: (type, term) => (type === "int" ? `(js-safe ${term})` : "true"),
 	plain: (value) => asNumber(value.term),
-	same: (left, right) => `(= ${left.term} ${right.term})`,
 	negate: (value, context) =>
 		value.constant === undefined
 			? asNumber(context.name(`(fp.neg ${value.term})`, DOUBLE))

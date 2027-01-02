@@ -221,7 +221,7 @@ class Printer {
 							? this.#variables(node.init, inner)
 							: this.#expression(node.init, inner);
 				const test = node.test ? this.#expression(node.test, inner) : "true";
-				return `${at} { const l${id} = $.loop(${id}); for (${init}; ${this.#head(id, inner, node.start)}, ${test}; ${node.update ? this.#expression(node.update, inner) : ""}) ${this.#block([node.body], inner)} }`;
+				return `${at} { const l${id} = $.loop(${id}); for (${init}; ${this.#head(id, inner, node.start)}, ${test}; ${node.update ? `$.at = ${this.#id(node.update)}, ${this.#expression(node.update, inner)}` : ""}) ${this.#block([node.body], inner)} }`;
 			}
 
 			case "BreakStatement": {

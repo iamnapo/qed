@@ -1,7 +1,7 @@
 import { placeOf, type Entity, type Program, type Reading } from "./reader.ts";
 import { childrenOf, declaredIn, type FunctionNode } from "./syntax.ts";
 
-import type { AnyNode, Node } from "acorn";
+import type { AnyNode, ForStatement, Node } from "acorn";
 
 type Print = (node: AnyNode) => string;
 
@@ -17,6 +17,8 @@ export class Inserter {
 	readonly #nodes: Node[];
 
 	#text = "";
+
+	#caught: string | undefined;
 
 	readonly #node: Print = (node) => {
 		const entity = this.#reading.refs.get(node);
@@ -82,12 +84,42 @@ export class Inserter {
 				return this.#inside(node, (child) => (child === node.test ? this.#node(child) : this.#body(child)));
 			}
 
-			case "DoWhileStatement":
+			case "TryStatement": {
+				const at = `${this.#name}$at`;
+				return this.#inside(node, (child) =>
+					child === node.finalizer
+						? `{ const ${at} = ${this.#name}.at; ${this.#node(child)} ${this.#name}.at = ${at}; }`
+						:	this.#node(child));
+			}
+
+			case "CatchClause": {
+				const outer = this.#caught;
+				this.#caught = node.param?.type === "Identifier" ? node.param.name : undefined;
+				const printed = this.#inside(node);
+				this.#caught = outer;
+				return printed;
+			}
+
+			case "ThrowStatement": {
+				const { argument } = node;
+				if (argument.type === "Identifier" && argument.name === this.#caught) return this.#inside(node);
+				return this.#inside(node, (child) => `${this.#name}.throws((${this.#node(child)}))`);
+			}
+
 			case "ForInStatement":
-			case "ForOfStatement":
+			case "ForOfStatement": {
+				return this.#inside(node, (child) => (child === node.body ? this.#body(child) : this.#node(child)));
+			}
+
+			case "DoWhileStatement":
 			case "ForStatement":
 			case "WhileStatement": {
-				return this.#inside(node, (child) => (child === node.body ? this.#body(child) : this.#node(child)));
+				const { body, test, update } = node as ForStatement;
+				return this.#inside(node, (child) => {
+					if (child === body) return this.#body(child);
+					const isAgain = child === test || child === update;
+					return isAgain ? `(${this.#name}.at = ${this.#id(child)}, ${this.#node(child)})` : this.#node(child);
+				});
 			}
 
 			default: {

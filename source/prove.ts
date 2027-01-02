@@ -34,6 +34,7 @@ const REPLAY_STEPS = 200_000;
 const FIRST_STEPS = 3_000_000;
 const SPLIT_STEPS = 1_000_000;
 const MOST_SPLITS = 64;
+const MOST_SHOWN = 1000;
 
 type Result = { notes: string[] };
 type Proof = {
@@ -136,7 +137,8 @@ const explain = async (proof: Proof, failure: Failure): Promise<Broken | Unknown
 	const said = failure.assertion && failure.message ? `: ${failure.message}` : "";
 	const seen = (trace?.locals ?? [])
 		.filter(([name, value]) => value !== undefined && reading.inputs.every((input) => input.name !== name))
-		.map(([name, value]) => `${name} = ${show(value)}`);
+		.map(([name, value]) => `${name} = ${show(value)}`)
+		.map((line) => (line.length > MOST_SHOWN ? `${line.slice(0, MOST_SHOWN)}…` : line));
 	return new Broken(
 		`${what} for ${inputsAs(reading.inputs, failure.inputs)}${said}${where(program, place ?? placeOf(reading.rule))}${seen.length > 0 ? `\n\n  ${seen.join("\n  ")}` : ""}`,
 		{ cause: place ?? placeOf(reading.rule) },
@@ -250,11 +252,7 @@ const runAll = async (proof: Proof): Promise<Result> => {
 	mustNotHide(reading, report.hidden);
 	if (report.failure) throw await explain(proof, report.failure);
 	if (report.unchecked) throw nothing(reading, program, report.unchecked);
-	mustReach(
-		reading,
-		program,
-		report.reached.map(({ place }) => place),
-	);
+	mustReach(reading, program, report.reached);
 	let recursed = false;
 	if (reading.runOnly || reading.recursive || reading.followed) {
 		const deep = await runner.replay(
@@ -436,7 +434,7 @@ class Attempt {
 				if (!report) throw stopped(reading.rule);
 				mustNotHide(reading, report.hidden);
 				if (report.failure) throw await explain(this.#proof, report.failure);
-				reached.push(...report.reached.map(({ place }) => place));
+				reached.push(...report.reached);
 				if (reached.some((place) => samePlace(place, callPlace(node)))) break;
 			}
 
@@ -485,7 +483,7 @@ const search = async (
 	}
 
 	if (report.unchecked) throw nothing(reading, program, report.unchecked);
-	return { reached: report.reached.map(({ place }) => place), kept: report.kept, slow: report.slow[0] };
+	return { reached: [...report.reached], kept: report.kept, slow: report.slow[0] };
 };
 
 const literalsIn = ({ rule, functions }: Reading, constants: unknown[]): unknown[] => {

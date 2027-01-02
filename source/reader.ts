@@ -21,14 +21,14 @@ import { declaredIn, isClass, isFunction, namesIn, visit, type ClassNode, type F
 import type { Loaded, Place } from "./child.ts";
 
 export type InputType = "bigint" | "boolean" | "int" | "number";
-export type Input = { name: string; type: InputType; node: CallExpression };
+export type Input = { name: string; type: InputType };
 
 export type Entity
 	= | { kind: "api"; name: string }
 		| { kind: "assert"; url: string; path: string[] }
 		| { kind: "class"; node: ClassNode; name: string; url: string }
 		| { kind: "constant"; node: Expression; name: string }
-		| { kind: "function"; node: FunctionNode; name: string; url: string; exported: boolean }
+		| { kind: "function"; node: FunctionNode; name: string; url: string }
 		| { kind: "global"; name: string }
 		| { kind: "module"; url: string; name: string }
 		| { kind: "namespace"; url: string }
@@ -481,7 +481,6 @@ export class Program {
 						node: target as FunctionNode,
 						name,
 						url: module.url,
-						exported: false,
 					}));
 				} else if (kind === "const" && init?.type === "Identifier") {
 					names.set(name, (use) => this.lookup(module, init.name, use));
@@ -602,7 +601,7 @@ export class Program {
 					const id = "id" in declaration ? declaration.id : null;
 					if (id && declaration.type === "FunctionDeclaration") return this.lookup(module, id.name, node);
 					if (declaration.type !== "FunctionDeclaration") this.#mustBeSet(module, declaration.start, "default", node);
-					return { kind: "function", node: declaration, name: "", url, exported: true };
+					return { kind: "function", node: declaration, name: "", url };
 				}
 
 				this.#mustBeSet(module, declaration.start, "default", node);
@@ -691,7 +690,7 @@ export const findRule = (
 	program: Program,
 	place: Place,
 	text: string,
-): Omit<Found, "statement"> & { isOwn: boolean } => {
+): Omit<Found, "statement"> => {
 	const module = program.module(place.url);
 	const isOwn = module.text.includes(text);
 	const found: Found[] = [];
@@ -749,7 +748,7 @@ export const findRule = (
 			)
 		);
 	program.startAt(module.url, first.statement);
-	return { rule: first.rule, code: first.code, outer: new Set(same.flatMap(({ outer }) => [...outer])), isOwn };
+	return { rule: first.rule, code: first.code, outer: new Set(same.flatMap(({ outer }) => [...outer])) };
 };
 
 type Local = { kind: string; owner: Node; target?: FunctionNode | undefined };
@@ -920,7 +919,7 @@ export class Reader {
 			}
 
 			this.reading.calls.set(init, { kind: "any", input: this.reading.inputs.length });
-			this.reading.inputs.push({ name: id.name, type: type as InputType, node: init });
+			this.reading.inputs.push({ name: id.name, type: type as InputType });
 		}
 
 		return true;

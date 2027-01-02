@@ -41,7 +41,7 @@ export type Report = {
 	hidden: Failure | undefined;
 	slow: unknown[][];
 	pending: unknown[] | undefined;
-	reached: { place: Place; inputs: unknown[] }[];
+	reached: Place[];
 	unchecked: unknown[] | undefined;
 	kept: unknown[][];
 };
@@ -84,7 +84,7 @@ export const register = (url: string, scope: (code: string) => unknown): void =>
 let missing = 0;
 let checked = false;
 let inputs: unknown[] = [];
-let reached = new Map<string, Report["reached"][number]>();
+let reached = new Map<string, Place>();
 
 let replaced: Record<string, string> = {};
 
@@ -113,7 +113,7 @@ const failed = (message: string, place: Place | undefined): Error => {
 const failedBy = (error: unknown, place: Place | undefined): unknown =>
 	error === LEFT_OUT || error instanceof Failed
 		? error
-		: failed(error instanceof AssertionError ? messageOf(error) : `it throws ${describe(error)}`, place);
+		:	failed(error instanceof AssertionError ? messageOf(error) : `it throws ${describe(error)}`, place);
 
 const judgeLater = async (result: Promise<unknown>, place: Place | undefined): Promise<void> => {
 	try {
@@ -129,14 +129,15 @@ const judge = (real: Check | undefined, args: unknown[]): unknown => {
 		const place = userPlace();
 		const key = JSON.stringify(place);
 		if (place && !reached.has(key)) {
-			reached.set(key, { place, inputs });
+			reached.set(key, place);
 			missing -= 1;
 		}
 	}
 
 	if (!real) {
 		if (args[0]) return undefined;
-		throw failed(typeof args[1] === "string" ? args[1] : "", userPlace());
+		const said = args[1] instanceof Error ? args[1].message : args[1];
+		throw failed(typeof said === "string" ? said : "", userPlace());
 	}
 
 	try {

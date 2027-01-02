@@ -11,9 +11,7 @@ import type { Copy } from "./replay.ts";
 export type Trace = {
 	outcome: "assert" | "done" | "endless" | "left out" | "stopped" | "throw";
 	at: number;
-	message: string;
 	locals: [name: string, value: unknown][];
-	checked: boolean;
 };
 export type CallRecord = { args: unknown[]; result: unknown; finished: boolean; parent: number | undefined };
 export type ReplayRequest = Copy & Rows & { certain: boolean; recursive: boolean; steps: number };
@@ -36,8 +34,8 @@ const MOST_CALLS = 400;
 
 class Stop extends Error {
 	readonly outcome: Trace["outcome"];
-	constructor(outcome: Trace["outcome"], message = "") {
-		super(message);
+	constructor(outcome: Trace["outcome"]) {
+		super();
 		this.outcome = outcome;
 	}
 }
@@ -55,7 +53,12 @@ export const describe = (error: unknown): string => {
 };
 
 const plain = (value: unknown): unknown =>
-	typeof value === "function" || typeof value === "object" ? undefined : value;
+	typeof value === "function" || (typeof value === "object" && value !== null) ? undefined : value;
+
+const shown = (value: unknown): unknown =>
+	Array.isArray(value) && value.every((item) => Object.is(plain(item), item))
+		? [...(value as unknown[])]
+		: plain(value);
 
 const isSame = (work: () => unknown, value: unknown): boolean => {
 	try {
@@ -124,19 +127,17 @@ export class Recorder {
 	}
 
 	end(thrown: Thrown): Trace {
-		const trace = (outcome: Trace["outcome"], message = ""): Trace => ({
+		const trace = (outcome: Trace["outcome"]): Trace => ({
 			outcome,
 			at: this.at,
-			message,
-			locals: this.#locals,
-			checked: this.#checked,
+			locals: this.#locals.map(([name, value]) => [name, shown(value)]),
 		});
 		if (thrown && this.#thrown && this.#thrown.error === thrown.error) this.at = this.#thrown.at;
 		if (this.#outcome === LEFT_OUT) return trace("left out");
-		if (this.#outcome instanceof Stop) return trace("assert", this.#outcome.message);
+		if (this.#outcome instanceof Stop) return trace("assert");
 		if (!thrown) return trace("done");
 		const { error } = thrown;
-		return error instanceof Stop ? trace(error.outcome, error.message) : trace("throw", describe(error));
+		return trace(error instanceof Stop ? error.outcome : "throw");
 	}
 
 	prepare(works: (() => unknown)[]): void {
@@ -171,12 +172,18 @@ export class Recorder {
 		this.at = at;
 	}
 
+	throws(error: unknown): unknown {
+		if (Object(error) !== error) this.#thrown = { error, at: this.at };
+		return error;
+	}
+
 	threw(error: unknown): void {
 		if (this.#thrown?.error !== error) this.#thrown = { error, at: this.at };
 	}
 
 	inner(id: number, work: () => unknown): unknown {
 		this.enter(id);
+		this.at = id;
 		try {
 			return work();
 		} catch (error) {
@@ -189,6 +196,7 @@ export class Recorder {
 
 	async later(id: number, work: () => Promise<unknown>): Promise<unknown> {
 		this.enter(id);
+		this.at = id;
 		try {
 			return await work();
 		} catch (error) {
@@ -254,8 +262,7 @@ export class Recorder {
 	}
 
 	see(name: string, value: unknown): void {
-		const isSimple = Array.isArray(value) && value.every((item) => item === null || plain(item) === item);
-		this.#locals.push([name, isSimple ? [...(value as unknown[])] : plain(value)]);
+		this.#locals.push([name, value]);
 	}
 
 	caught(error: unknown): void {
@@ -269,11 +276,11 @@ export class Recorder {
 		throw LEFT_OUT;
 	}
 
-	assert(id: number, condition: unknown, message?: unknown): void {
+	assert(id: number, condition: unknown): void {
 		this.#checked = true;
 		if (condition) return;
 		this.at = id;
-		this.#outcome ??= new Stop("assert", typeof message === "string" ? message : "");
+		this.#outcome ??= new Stop("assert");
 		throw this.#outcome;
 	}
 
