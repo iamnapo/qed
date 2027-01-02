@@ -223,7 +223,7 @@ test(
 | `no input reaches this assertion` | The assertion never runs                                                     |
 | `I don't know: …`                 | qed can't tell. The message shows where it got stuck, and often what to try. |
 
-When a test passes, it also prints what the proof relies on:
+When a test passes, it also prints what the proof relies on, after a `∎`:
 
 | Note                          | Meaning                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------- |

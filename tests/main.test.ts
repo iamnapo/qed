@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 import { any, assume, bigint, boolean, int, number, proof } from "../source/index.ts";
 import { findRule, Program } from "../source/reader.ts";
@@ -28,7 +29,7 @@ const notesOf = async (proved: Proof): Promise<string[]> => {
 	const notes: string[] = [];
 	await proved({
 		diagnostic: (note: string) => {
-			notes.push(note);
+			notes.push(stripVTControlCharacters(note).replace(/^∎ /, ""));
 		},
 	});
 	return notes;
@@ -71,7 +72,7 @@ const runFile = (
 		encoding: "utf8",
 		env: { ...rest, PATH: bin ? `${bin}${path.delimiter}${rest["PATH"]}` : rest["PATH"], ...env },
 	});
-	return { status, output: `${stdout}\n${stderr}`, file };
+	return { status, output: stripVTControlCharacters(`${stdout}\n${stderr}`), file };
 };
 
 const binWith = (text: string): string => {
@@ -1042,7 +1043,7 @@ await test("works in every place where a test can be", () => {
 	assert.equal(status, 0, output);
 	for (const name of ["named", "grouped", "inside", "nested", "skipped"])
 		assert.match(output, new RegExp(String.raw`^ *ok \d+ - ${name}`, "m"));
-	assert.match(output, /^ *# assumes pages >= 1$/m);
+	assert.match(output, /^ *# ∎ assumes pages >= 1$/m);
 });
 
 await test("a proof that's made in a test and never runs fails it", () => {
@@ -1429,7 +1430,7 @@ await test("finds the rule when a test runner has changed its text", () => {
 await test("works without a test runner", () => {
 	const proved = runFile(`${HEAD}await ${CLAMP}();`, { args: [] });
 	assert.equal(proved.status, 0, proved.output);
-	assert.match(proved.output, /^assumes pages >= 1$/m);
+	assert.match(proved.output, /^∎ assumes pages >= 1$/m);
 	const wrong = runFile(`${HEAD}await proof(() => { const n = any(int); assert.ok(n < 5); })();`, { args: [] });
 	assert.equal(wrong.status, 1);
 	assert.match(wrong.output, /not true for n = 5/);
@@ -1825,7 +1826,7 @@ await test("numbers and functions are the ones that the test has", () => {
 		{ args: ["--experimental-test-module-mocks", "--test", "--test-reporter=tap"] },
 	);
 	assert.equal(output.match(/^ok /gm)?.length, 5, output);
-	assert.match(output, /^# uses `rate` as this test replaces it$/m);
+	assert.match(output, /^# ∎ uses `rate` as this test replaces it$/m);
 	assert.match(output, /not true for n = 1234547$/m);
 	assert.equal(output.match(/not true for/g)?.length, 3, output);
 });

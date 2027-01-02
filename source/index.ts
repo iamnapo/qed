@@ -1,5 +1,5 @@
 import { after, getTestContext } from "node:test";
-import { getCallSites } from "node:util";
+import { getCallSites, styleText } from "node:util";
 
 import { LEFT_OUT, run } from "./run.ts";
 
@@ -82,8 +82,9 @@ export const proof = (rule: () => Promise<void> | void): ((...context: unknown[]
 		try {
 			const prove = await started;
 			const say = (message: string): void => {
-				if (typeof t?.diagnostic === "function") t.diagnostic(message);
-				else console.log(message);
+				const note = `${styleText("magenta", "∎")} ${message}`;
+				if (typeof t?.diagnostic === "function") t.diagnostic(note);
+				else console.log(note);
 			};
 
 			await prove(rule, say, t?.signal);
