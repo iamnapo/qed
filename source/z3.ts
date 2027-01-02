@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { clearInterval } from "node:timers";
 
 import { countdown, track } from "./runner.ts";
 
@@ -53,7 +54,7 @@ export class Solver {
 	readonly started = Date.now();
 
 	constructor() {
-		this.#process = spawn("z3", ["-in", "-smt2", `-T:${SECONDS}`, `-memory:${MEGABYTES}`], {
+		this.#process = spawn("z3", ["-in", "-smt2", `-memory:${MEGABYTES}`], {
 			stdio: ["pipe", "pipe", "ignore"],
 		});
 		track(this.#process);
@@ -64,7 +65,7 @@ export class Solver {
 		};
 
 		this.#process.once("error", end("missing"));
-		this.#process.once("close", end("it ran out of time or memory"));
+		this.#process.once("close", end("it ran out of memory"));
 		this.#process.stdin?.on("error", end("it stopped"));
 		this.#process.stdout?.setEncoding("utf8").on("data", (text: string) => {
 			this.#read(text);

@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { clearInterval, setInterval } from "node:timers";
 import { fileURLToPath } from "node:url";
 
 import { placeNow } from "./builtins.ts";
 import { combinations } from "./inputs.ts";
 import { NOTHING } from "./run.ts";
+import { queue } from "./settle.ts";
 
 import type { Loaded, Message, Reply, Report, Request } from "./child.ts";
 import type { Watch } from "./guard.ts";
@@ -25,23 +27,28 @@ const STUCK = 10_000;
 const TICKS = 10;
 const runners = new Map<string, Runner>();
 const live = new Set<ChildProcess>();
+process.once("exit", () => {
+	for (const one of live) one.kill("SIGKILL");
+});
 
 export const countdown = (limit: number, stop: () => void): NodeJS.Timeout => {
+	const tick = limit / TICKS;
 	let left = TICKS;
+	let last = performance.now();
 	const timer = setInterval(() => {
+		const now = performance.now();
+		const wasBlocked = now - last > tick * 2;
+		last = now;
+		if (wasBlocked) return;
 		left -= 1;
 		if (left > 0) return;
 		clearInterval(timer);
 		stop();
-	}, limit / TICKS);
+	}, tick);
 	return timer;
 };
 
 export const track = (child: ChildProcess): void => {
-	if (live.size === 0)
-		process.once("exit", () => {
-			for (const one of live) one.kill("SIGKILL");
-		});
 	live.add(child);
 	child.once("exit", () => {
 		live.delete(child);
@@ -63,6 +70,7 @@ const options = (): string[] => {
 			"--conditions",
 			"-C",
 			"--env-file",
+			"--env-file-if-exists",
 			"--config-file",
 			"--experimental-config-file",
 		].includes(arg);
@@ -98,7 +106,7 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 		child.kill("SIGKILL");
 	};
 
-	child.once("error", settle);
+	child.on("error", settle);
 	child.once("exit", settle);
 	child.on("message", (reply: Reply) => {
 		const asked = waiting.get(reply.id);
@@ -115,28 +123,31 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 	});
 	child.channel?.unref();
 
+	const isLive = (): boolean => child.connected && live.has(child);
+	const inOrder = queue();
 	let next = 0;
-	const ask = async (
+	const ask = (
 		message:
 			| { load: string; replaced: Record<string, string> }
 			| { look: Source[] }
 			| { request: Request }
 			| { replay: ReplayRequest },
 		limit: number,
-	): Promise<Reply | undefined> => {
-		const id = next;
-		next += 1;
-		const { promise, resolve } = Promise.withResolvers<Reply | undefined>();
-		if (!child.connected) return undefined;
-		const asked: Waiting = { resolve, timer: countdown(limit, stop), at: undefined };
-		waiting.set(id, asked);
-		child.send({ id, ...message } satisfies Message);
-		try {
-			return await promise;
-		} finally {
-			clearInterval(asked.timer);
-		}
-	};
+	): Promise<Reply | undefined> =>
+		inOrder(async () => {
+			if (!isLive()) return;
+			const id = next;
+			next += 1;
+			const { promise, resolve } = Promise.withResolvers<Reply | undefined>();
+			const asked: Waiting = { resolve, timer: countdown(limit, stop), at: undefined };
+			waiting.set(id, asked);
+			child.send({ id, ...message } satisfies Message);
+			try {
+				return await promise;
+			} finally {
+				clearInterval(asked.timer);
+			}
+		});
 
 	const loaded = (async (): Promise<Loaded> => {
 		const reply = await ask({ load: url, replaced }, 60_000);
@@ -151,7 +162,7 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 	return {
 		loaded,
 		place: placeNow(),
-		isLive: () => child.connected,
+		isLive,
 		watch(pid) {
 			tell({ watch: pid });
 			return () => {
@@ -168,7 +179,7 @@ const start = (url: string, replaced: Record<string, string>): Runner => {
 			if (reply?.error) throw new Error(reply.error);
 			return reply?.at === undefined
 				? reply?.report
-				: { ...NOTHING, slow: [combinations(request).rowAt(reply.at)], kept: [] };
+				:	{ ...NOTHING, slow: [combinations(request).rowAt(reply.at)], kept: [] };
 		},
 		async replay(replay, limit) {
 			const reply = await ask({ replay }, limit);

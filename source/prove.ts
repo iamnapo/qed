@@ -207,13 +207,13 @@ const endless = async (
 	const trace = report?.runs[0];
 	return trace?.outcome === "endless"
 		? neverEnds({ runner, replay, reading, program, ...rest }, trace, inputs)
-		: undefined;
+		:	undefined;
 };
 
 const oddIndex = ({ nodes }: Replay, id: number): Unknown =>
 	isFunction(nodes[id])
 		? new Unknown("can't read a function as text", nodes[id])
-		: new Unknown("can't read this: the `[…]` takes a number, or the name of an ordinary property", nodes[id]);
+		:	new Unknown("can't read this: the `[…]` takes a number, or the name of an ordinary property", nodes[id]);
 
 class Hidden extends Unknown {}
 
@@ -300,7 +300,7 @@ const valueOf = (text: string): unknown => {
 		.map((part) =>
 			part.startsWith("#x")
 				? [...part.slice(2)].map((digit) => Number.parseInt(digit, 16).toString(2).padStart(4, "0")).join("")
-				: part.slice(2))
+				:	part.slice(2))
 		.join("");
 	const view = new DataView(new ArrayBuffer(8));
 	view.setBigUint64(0, BigInt(`0b${bits}`));
@@ -315,7 +315,7 @@ const describeClaim = (program: Program, claim: Claim): string => {
 	const code = `\`${program.textOf(claim.node)}\``;
 	return claim.loose
 		? `can't follow every path, so ${code} ${claim.why.replace("can", "may")}`
-		: `${code} ${claim.why}`;
+		:	`${code} ${claim.why}`;
 };
 
 class Attempt {
@@ -356,7 +356,7 @@ class Attempt {
 		const tip
 			= claim.kind === "whole" && !claim.loose
 				? "`assume` a smaller range, so that every step gives a whole number up to 2^53"
-				: "`assume` a smaller range: with at most 100,000 combinations, every one is run";
+				:	"`assume` a smaller range: with at most 100,000 combinations, every one is run";
 		throw new Unknown(`${describeClaim(program, claim)}${gaveUp}`, claim.node, tip);
 	}
 
@@ -372,12 +372,13 @@ class Attempt {
 			{ ...request, rows: [inputs], patience: CONFIRM_LIMIT, tries: 1 },
 			EXHAUSTIVE_LIMIT,
 		);
-		mustNotHide(reading, report?.hidden);
-		if (report?.failure) throw await explain(this.#proof, report.failure);
-		const [slow] = report?.slow ?? [];
+		if (!report) throw stopped(reading.rule);
+		mustNotHide(reading, report.hidden);
+		if (report.failure) throw await explain(this.#proof, report.failure);
+		const [slow] = report.slow;
 		const stuck = slow && (await endless(this.#proof, slow));
 		if (stuck) throw stuck;
-		if (claim.kind === "reach" && report?.unchecked) throw nothing(reading, program, inputs);
+		if (claim.kind === "reach" && report.unchecked) throw nothing(reading, program, inputs);
 		if (claim.kind === "whole" || claim.loose || slow) return;
 		throw new Unknown(
 			`qed is wrong about this line: it expected ${inputsAs(reading.inputs, inputs)} to break it, and it doesn't`,
@@ -432,9 +433,10 @@ class Attempt {
 					},
 					EXHAUSTIVE_LIMIT,
 				);
-				mustNotHide(reading, report?.hidden);
-				if (report?.failure) throw await explain(this.#proof, report.failure);
-				reached.push(...(report?.reached.map(({ place }) => place) ?? []));
+				if (!report) throw stopped(reading.rule);
+				mustNotHide(reading, report.hidden);
+				if (report.failure) throw await explain(this.#proof, report.failure);
+				reached.push(...report.reached.map(({ place }) => place));
 				if (reached.some((place) => samePlace(place, callPlace(node)))) break;
 			}
 
@@ -636,7 +638,7 @@ const decide = async (
 	const attempts: [Numbers, boolean][]
 		= reading.inputs.some(({ type }) => type === "number")
 			? [[double, false]]
-			: [
+			:	[
 				[whole, false],
 				[double, false],
 			];
@@ -690,9 +692,10 @@ export const prepare = (
 		let forget: (() => void) | undefined;
 		try {
 			solver = await open();
-			forget = runner?.watch(solver.pid);
 			signal?.addEventListener("abort", () => solver?.stop(), { once: true });
+			if (signal?.aborted) solver.stop();
 			if (!runner) throw new Unknown("can't find the file of this proof");
+			forget = runnerFor(url).watch(solver.pid);
 			const replaced: Record<string, string> = {};
 			const names = new Set<string>();
 			let tries = 0;

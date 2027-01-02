@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { any, assume, bigint, boolean, int, number, proof } from "../source/index.ts";
 import { findRule, Program } from "../source/reader.ts";
 import { guess } from "../source/resolve.ts";
-import { countdown } from "../source/runner.ts";
+import { countdown, runnerFor } from "../source/runner.ts";
 
 import clampPage from "./fixtures/clamp-page.ts";
 import * as maths from "./fixtures/maths.ts";
@@ -626,7 +626,7 @@ const primesTo = (n: number): number[] => {
 const orders = (items: number[]): number[][] =>
 	items.length < 2
 		? [items]
-		: items.flatMap((item, i) => orders(items.filter((_, j) => j !== i)).map((rest) => [item, ...rest]));
+		:	items.flatMap((item, i) => orders(items.filter((_, j) => j !== i)).map((rest) => [item, ...rest]));
 const DIGITS = "0123456789";
 
 await test(
@@ -1327,7 +1327,7 @@ const isAlive = (pid: number): boolean => {
 await test("leaves no Z3 running, also when a proof fails", () => {
 	const pids = path.join(folder, "pids");
 	const bin = binWith(`#!/bin/sh\necho $$ >> "${pids}"\nexec "${REAL}" "$@"\n`);
-	const { status } = runFile(
+	const { status, output } = runFile(
 		`${HEAD}
 		test("right", ${CLAMP});
 		test("wrong", proof(() => { assert.ok(any(int) < 5); }));
@@ -1342,12 +1342,13 @@ await test("leaves no Z3 running, also when a proof fails", () => {
 			const a = any(bigint);
 			const b = any(bigint);
 			assume(a > 0n && b > 0n);
-			assert.ok(a ** 5n + b ** 5n !== 10n ** 75n + 7n);
+			assert.ok(a ** 5n + b ** 5n !== ${10n ** 75n + 7n}n);
 		}));
 	`,
 		{ bin },
 	);
 	assert.equal(status, 1);
+	assert.match(output, /timed out after 300ms/);
 	assert.ok(existsSync(pids));
 	const started = readFileSync(pids, "utf8").trim().split("\n").map(Number);
 	assert.ok(started.length > 2);
@@ -1394,34 +1395,69 @@ await test("leaves nothing running when the test's process is killed", async () 
 	);
 });
 
-await test("a test that blocks the process doesn't use up the time of a proof", async () => {
+await test("a test that blocks the process doesn't use up the time of a proof", { timeout: 10_000 }, async () => {
 	let isStopped = false;
-	countdown(500, () => {
+	countdown(1000, () => {
 		isStopped = true;
 	});
+	await setTimeout(950);
 	const end = performance.now() + 1000;
 	while (performance.now() < end);
-	await setTimeout(100);
+	await setTimeout(50);
 	assert.equal(isStopped, false);
 	while (!isStopped) await setTimeout(10);
+});
+
+await test("a request that waits for others doesn't use up its time", async () => {
+	const file = path.join(folder, "busy.mjs");
+	writeFileSync(file, "export {};");
+	const url = pathToFileURL(realpathSync(file)).href;
+	const code = "() => { const end = Date.now() + 700; while (Date.now() < end); }";
+	const runner = runnerFor(url);
+	await runner.loaded;
+	const request = {
+		rows: [[]],
+		rule: { url, code, text: code },
+		functions: [],
+		outside: undefined,
+		assertions: 0,
+		waits: false,
+		patience: 5000,
+		tries: 1,
+	};
+	const reports = await Promise.all([1, 2, 3, 4].map(() => runner.run(request, 2000)));
+	assert.ok(reports.every((report) => report?.kept.length === 1));
+});
+
+await test("requests to a process that stopped end", async () => {
+	const file = path.join(folder, "stops.mjs");
+	writeFileSync(file, "setTimeout(() => process.exit(), 100);");
+	const runner = runnerFor(pathToFileURL(file).href);
+	await runner.loaded;
+	const end = performance.now() + 1000;
+	while (performance.now() < end);
+	assert.deepEqual(await Promise.all([runner.look([]), runner.look([])]), [undefined, undefined]);
 });
 
 await test("a question that takes Z3 too long ends", () => {
 	const { status, output } = runFile(
 		`
+		import { syncBuiltinESMExports } from "node:module";
 		import { mock } from "node:test";
 		import { Solver } from ${JSON.stringify(new URL("z3.js", QED).href)};
 		const solver = new Solver();
 		await solver.ready();
-		mock.timers.enable({ apis: ["setTimeout"] });
+		mock.timers.enable({ apis: ["setInterval"] });
+		syncBuiltinESMExports();
+		const start = performance.now();
 		const answer = solver.solve(["(exists ((a Int) (b Int)) (= (* a a a) (+ (* b b b) 42)))"]);
 		mock.timers.tick(120_000);
-		console.log((await answer).answer);
+		console.log((await answer).answer, performance.now() - start < 2000);
 	`,
 		{ args: [] },
 	);
 	assert.equal(status, 0, output);
-	assert.match(output, /^unknown$/m);
+	assert.match(output, /^unknown true$/m);
 });
 
 await test("very large bigints in a loop don't block the test", () => {
@@ -1443,16 +1479,20 @@ await test("very large bigints in a loop don't block the test", () => {
 });
 
 await test("stops Z3 when the test runs out of time", () => {
-	const start = Date.now();
-	const { status } = runFile(`${HEAD.replace("bigint,", "number,")}
-		test("slow", { timeout: 2000 }, proof(() => {
-			const x = any(number);
-			assume(x >= 0 && x <= 1e6);
-			assert.ok(x % 3 < 3);
-		}));
-	`);
-	assert.equal(status, 1);
-	assert.ok(Date.now() - start < 30_000);
+	for (const timeout of [1, 2000]) {
+		const start = Date.now();
+		const { status } = runFile(`${HEAD.replace("bigint,", "number,")}
+			test("slow", { timeout: ${timeout} }, proof(() => {
+				const a = any(number);
+				const b = any(number);
+				const c = any(number);
+				assume(a > 0.1 && a < 10 && b > 0.1 && b < 10 && c > 0.1 && c < 10);
+				assert.ok(a / b / c * b * c !== a * 1.0000000000000024);
+			}));
+		`);
+		assert.equal(status, 1);
+		assert.ok(Date.now() - start < 15_000, String(timeout));
+	}
 });
 
 const fake = (extra: string): string =>

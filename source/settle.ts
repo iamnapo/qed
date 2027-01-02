@@ -139,17 +139,20 @@ const mute = (): (() => void) => {
 	};
 };
 
-let last: Promise<unknown> = Promise.resolve();
-
-export const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-	const before = last;
-	const result = (async () => {
-		await before;
-		return work();
-	})();
-	last = Promise.allSettled([result]);
-	return result;
+export const queue = (): (<T>(work: () => Promise<T>) => Promise<T>) => {
+	let last: Promise<unknown> = Promise.resolve();
+	return (work) => {
+		const before = last;
+		const result = (async () => {
+			await before;
+			return work();
+		})();
+		last = Promise.allSettled([result]);
+		return result;
+	};
 };
+
+export const inTurn = queue();
 
 export const failsHere = (
 	rule: () => unknown,
