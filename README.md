@@ -4,7 +4,9 @@
 
 [![build](https://badges.iamnapo.me/ci/iamnapo/qed)](https://github.com/iamnapo/qed/actions) [![npm](https://badges.iamnapo.me/npm/@iamnapo/qed)](https://www.npmjs.com/package/@iamnapo/qed)
 
-qed is formal verification for JavaScript and TypeScript. You write a rule about your code as a test, and qed either proves it for every input or shows you an input that breaks it. When it can do neither, it says so.
+With qed, you write a test as a rule about your JavaScript or TypeScript code, and qed tries to prove it. You get back a proof that the rule holds for every input, or an input that breaks it. If qed can't tell, it says so. This is called formal verification.
+
+The name comes from _quod erat demonstrandum_ (Q.E.D.), Latin for "what was to be shown". Mathematicians write it at the end of a proof.
 
 ## Install
 
@@ -13,11 +15,11 @@ $ npm i -D @iamnapo/qed
 $ brew install z3
 ```
 
-It needs Node 26 or newer, and [Z3](https://github.com/Z3Prover/z3).
+You need Node 26 or newer. [Z3](https://github.com/Z3Prover/z3) is the solver that qed uses for the maths.
 
 ## Usage
 
-Put a proof where the function of a test would be:
+Wrap the body of a test in `proof`, and get its inputs from `any`:
 
 ```js
 import assert from "node:assert/strict";
@@ -40,7 +42,7 @@ test(
 );
 ```
 
-It passes, so it's true for every whole number. Without the `assume` it fails, because there is no page 1 of 0:
+This test passes, so the rule holds for all whole numbers with at least one page. Remove the `assume` and it fails, since there's no page to show when `pages` is 0:
 
 ```
 not true for page = 0, pages = 0
@@ -53,12 +55,12 @@ not true for page = 0, pages = 0
 
 ## How it works
 
-`any(int)` stands for every whole number, and `assume` leaves some of them out. How the rest is checked depends on how many combinations the ranges of your inputs give. Two inputs from 1 to 300 give 90,000:
+`any(int)` means "any whole number", and `assume` narrows it down. From the ranges that are left, qed counts the possible combinations. Two inputs from 1 to 300 make 90,000.
 
-- Up to 100,000, your code runs with every one of them.
-- Above that, Z3 looks for an input that breaks an assertion. When it finds one, your code runs with it, so every failure you see is real.
+- Up to 100,000 combinations, qed runs your code with all of them.
+- Above that, qed asks Z3 for an input that breaks an assertion, then runs your code with it to confirm. You never see a failure that didn't happen.
 
-The first way can read much more of the language. So when a proof doesn't work, try a small range:
+Running the code supports much more of the language than Z3 does. If qed gets stuck on a proof, try a smaller range:
 
 ```js
 const label = (count) => (count > 99 ? "99+" : String(count));
@@ -75,29 +77,29 @@ test(
 
 ## Writing a proof
 
-Start with the inputs, one on each line:
+First, list the inputs, one per line:
 
 | Input          | Values                                                         |
 | -------------- | -------------------------------------------------------------- |
 | `any(int)`     | Whole numbers from `-(2 ** 53 - 1)` to `2 ** 53 - 1`, and `-0` |
-| `any(number)`  | Every number, with fractions, `NaN`, `Infinity` and `-0`       |
-| `any(bigint)`  | Every bigint                                                   |
+| `any(number)`  | All numbers, including fractions, `NaN`, `Infinity` and `-0`   |
+| `any(bigint)`  | All bigints                                                    |
 | `any(boolean)` | `true` and `false`                                             |
 
-Build everything else from them, as in `String(n)`, `[a, b, c]` or `{ count: n }`.
+For anything else, start from one of these: `String(n)`, `[a, b, c]` or `{ count: n }`.
 
-Then leave out the inputs you don't care about, before the code that uses them. Give a small range both ends, as in `assume(n >= 1 && n <= 300)`.
+Next, use `assume` to skip the inputs you don't care about. Put it before the code that uses them. A small range needs both ends, as in `assume(n >= 1 && n <= 300)`.
 
-Last, say what should be true with `assert`.
+Finally, use `assert` to say what should be true.
 
-Two inputs often break a rule that looks right:
+If a rule looks right but fails, check for these:
 
-- Whole numbers past `2 ** 53` are rounded, so `(n * 3) / 3 === n` is false for some `n`. Add an upper limit.
-- `-0` is equal to `0` for `===`, but not for `assert.equal` from `node:assert/strict`. Use `assert.ok(a === b)` when the difference doesn't matter.
+- JavaScript rounds whole numbers past `2 ** 53`, so `(n * 3) / 3 === n` is false for some `n`. Set an upper limit.
+- `-0 === 0` is true, but `assert.equal` from `node:assert/strict` treats them as different. If that doesn't matter to you, use `assert.ok(a === b)`.
 
 ## Examples
 
-A new version of a function gives the same answers as the old one:
+Check that a rewritten function still gives the same answers:
 
 ```js
 const isLeapOld = (year) => {
@@ -117,7 +119,7 @@ test(
 );
 ```
 
-The shares of a bill add up to the bill, to the cent:
+Check that splitting a bill doesn't lose a cent:
 
 ```js
 const split = (cents, people) =>
@@ -135,7 +137,7 @@ test(
 );
 ```
 
-An empty cart is never open:
+Check that an empty cart is always closed:
 
 ```js
 const removeItem = (cart) => ({ ...cart, items: cart.items - 1 });
@@ -152,7 +154,7 @@ test(
 );
 ```
 
-This one fails, because removing the last item leaves the cart open:
+This one finds a bug. Removing the last item doesn't close the cart:
 
 ```
 not true for items = 1, isOpen = true
@@ -161,7 +163,7 @@ not true for items = 1, isOpen = true
   at tests/cart.test.js:15:3
 ```
 
-A loop gives the same result as its formula:
+Check a loop against its formula:
 
 ```js
 const sumTo = (n) => {
@@ -180,7 +182,7 @@ test(
 );
 ```
 
-Saving is tried again until it works, and then no more:
+Check that a retry stops as soon as it works:
 
 ```js
 const retry = async (save, tries) => {
@@ -209,43 +211,43 @@ test(
 );
 ```
 
-## What the result means
+## Reading the result
 
-| Result                            | Meaning                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| The test passes                   | For every input, the code finishes and no assertion fails                            |
-| `not true for n = 4`              | An assertion fails                                                                   |
-| `throws … for n = 4`              | The code throws                                                                      |
-| `never ends for n = 4`            | The code never finishes                                                              |
-| `checks nothing for n = 4`        | The code finishes without an assertion                                               |
-| `no input reaches this assertion` | The assertion never runs                                                             |
-| `I don't know: …`                 | It may be true or false. The message says which line is the problem and what to try. |
+| Result                            | Meaning                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| The test passes                   | For every input, the code finishes and all its assertions hold               |
+| `not true for n = 4`              | An assertion fails for this input                                            |
+| `throws … for n = 4`              | The code throws for this input                                               |
+| `never ends for n = 4`            | The code doesn't finish for this input                                       |
+| `checks nothing for n = 4`        | The code finishes without reaching an assertion for this input               |
+| `no input reaches this assertion` | The assertion never runs                                                     |
+| `I don't know: …`                 | qed can't tell. The message shows where it got stuck, and often what to try. |
 
-A test that passes also prints what the proof depends on:
+When a test passes, it also prints what the proof relies on:
 
-| Note                          | Meaning                                                                    |
-| ----------------------------- | -------------------------------------------------------------------------- |
-| `assumes n >= 1`              | Other inputs weren't checked                                               |
-| `ran all 10,002 combinations` | Every input was run                                                        |
-| `limit: …`                    | Something else that has to hold, such as room on the stack for 1,000 calls |
+| Note                          | Meaning                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `assumes n >= 1`              | Other inputs were skipped                                                        |
+| `ran all 10,002 combinations` | The code ran with every input                                                    |
+| `limit: …`                    | Something else has to be true too, such as the stack having room for 1,000 calls |
 
-## What works
+## Supported code
 
-With up to 100,000 combinations, ordinary code works: strings, arrays, objects, classes, `async` functions and every assertion of `node:assert`.
+Up to 100,000 combinations, you can write ordinary code. Strings, arrays, objects, classes, `async` functions and everything in `node:assert` work.
 
-In a larger range, qed can follow code that calculates and decides. That's numbers, bigints, booleans, objects that don't change, conditions, loops, recursion, `try` and `assert.ok`.
+Above that, stick to code that calculates and decides. You can use numbers, bigints, booleans, objects that don't change, conditions, loops, recursion, `try` and `assert.ok`.
 
 The known limits:
 
-- In a larger range, a loop only works when qed finds out by itself why it ends and what stays true in every round. It can do that for sums, counters and Euclid's algorithm.
-- Fractions in a larger range are often too hard for Z3. Whole numbers work better, such as cents for a price.
-- Recursion can be up to 1,000 calls deep, because the stack may run out.
-- Code can't read anything that's different every time, such as `Date.now()`, `Math.random()`, a timer or a file. Pass the value in and use `any` for it, or mock the function that reads it.
-- Everything else outside the proof has to stay the same, so it can't use a `let` or an object that something changes.
+- Above 100,000 combinations, a loop only works if qed can figure out why it ends and what stays true in every round. It can for sums, counters and Euclid's algorithm.
+- In ranges that large, fractions are often too hard for Z3, so use whole numbers when you can, such as cents for a price.
+- Recursion can go 1,000 calls deep. After that, the stack may run out.
+- Your code can't read values that are different every time, such as `Date.now()`, `Math.random()`, a timer or a file. Pass the value in and use `any` for it, or mock the function that reads it.
+- A proof can't use a `let` or an object from outside it if something changes them.
 
 ## Without a test runner
 
-`proof` returns an `async` function that throws when the rule isn't proved:
+`proof` returns an `async` function. Call it yourself, and it throws if the rule isn't proved:
 
 ```js
 await proof(() => {
