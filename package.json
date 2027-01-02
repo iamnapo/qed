@@ -1,6 +1,6 @@
 {
 	"name": "@iamnapo/qed",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "Tests check the inputs you thought of. This checks all of them.",
 	"keywords": [
 		"formal-verification",
