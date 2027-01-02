@@ -98,8 +98,11 @@ const SIDES = new Set(["==", "deepEqual", "deepStrictEqual", "partialDeepStrictE
 const print = (value: unknown): string => inspect(value, { breakLength: Number.POSITIVE_INFINITY, depth: 4 });
 
 const messageOf = ({ actual, expected, generatedMessage, message, operator }: AssertionError): string => {
-	if (!generatedMessage) return message;
-	return SIDES.has(operator) ? `it's ${print(actual)}, not ${print(expected)}` : (message.split("\n", 1)[0] ?? "");
+	const values = SIDES.has(operator) ? `it's ${print(actual)}, not ${print(expected)}` : "";
+	if (generatedMessage) return values || (message.split("\n", 1)[0] ?? "");
+	if (!values) return message;
+	const diff = new AssertionError({ actual, expected, message: " ", operator }).message.slice(1);
+	return `${message.endsWith(diff) ? message.slice(0, message.length - diff.length) : message} (${values})`;
 };
 
 type Check = (...args: unknown[]) => unknown;
@@ -110,16 +113,17 @@ const failed = (message: string, place: Place | undefined): Error => {
 	return error;
 };
 
-const failedBy = (error: unknown, place: Place | undefined): unknown =>
-	error === LEFT_OUT || error instanceof Failed
-		? error
-		:	failed(error instanceof AssertionError ? messageOf(error) : `it throws ${describe(error)}`, place);
+const failedBy = (error: unknown, place: Place | undefined, given: unknown): unknown => {
+	if (error === LEFT_OUT || error instanceof Failed) return error;
+	if (error instanceof AssertionError) return failed(messageOf(error), place);
+	return failed(error instanceof Error && error === given ? error.message : `it throws ${describe(error)}`, place);
+};
 
-const judgeLater = async (result: Promise<unknown>, place: Place | undefined): Promise<void> => {
+const judgeLater = async (result: Promise<unknown>, place: Place | undefined, given: unknown): Promise<void> => {
 	try {
 		await result;
 	} catch (error) {
-		throw failedBy(error, place);
+		throw failedBy(error, place, given);
 	}
 };
 
@@ -142,9 +146,9 @@ const judge = (real: Check | undefined, args: unknown[]): unknown => {
 
 	try {
 		const result = real(...args);
-		return isPromise(result) ? judgeLater(result, userPlace()) : result;
+		return isPromise(result) ? judgeLater(result, userPlace(), args.at(-1)) : result;
 	} catch (error) {
-		throw failedBy(error, userPlace());
+		throw failedBy(error, userPlace(), args.at(-1));
 	}
 };
 

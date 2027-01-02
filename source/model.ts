@@ -40,6 +40,7 @@ export type Numbers = {
 	negate: (value: NumberValue, context: Context) => NumberValue;
 	binary: (operator: string, left: NumberValue, right: NumberValue, context: Context) => NumberValue;
 	compare: (operator: string, left: NumberValue, right: NumberValue, context: Context) => string;
+	same: (left: NumberValue, right: NumberValue, isStrict: boolean, context: Context) => string;
 	truthy: (value: NumberValue, context: Context) => string;
 	math: (name: string, values: NumberValue[], context: Context) => Value;
 };
@@ -47,6 +48,7 @@ export type Numbers = {
 export const LIMIT = 9_007_199_254_740_992n;
 export const POWER
 	= "`**` gives the exact result when it's a whole number up to 2^53. JavaScript leaves its rounding to the engine, and V8 does this";
+export const ZERO = "can compare `0` with `-0`, and it tells them apart";
 export const BIG = "no bigint grows past the largest that V8 can hold, about a billion bits";
 
 const COMPARE: Record<string, string> = { "<": "<", "<=": "<=", ">": ">", ">=": ">=", "===": "=" };
@@ -129,6 +131,9 @@ const join = (terms: string[], combine: (left: string, right: string) => string)
 	for (const term of terms.slice(1)) all = combine(all, term);
 	return asNumber(all);
 };
+
+const sameConstants = ([left, right]: number[], isStrict: boolean): string =>
+	String(Object.is(left, right) || (!isStrict && left === right));
 
 const constantsOf = (values: NumberValue[]): number[] | undefined => {
 	const constants = values.map(({ constant }) => constant);
@@ -240,6 +245,15 @@ export const whole: Numbers = {
 
 		return `(${COMPARE[operator]} ${a} ${plainTerm(right, context)})`;
 	},
+	same(left, right, isStrict, context) {
+		const constants = constantsOf([left, right]);
+		if (constants) return sameConstants(constants, isStrict);
+		const [a, b] = [left, right].map((value) =>
+			value.constant === undefined ? whole.plain(value, context) : value) as [NumberValue, NumberValue];
+		const equal = whole.compare("===", a, b, context);
+		if (isStrict) context.need(or([not(equal), whole.truthy(a, context)]), "whole", ZERO);
+		return equal;
+	},
 	truthy: (value, context) =>
 		value.constant === undefined ? not(`(= ${plainTerm(value, context)} 0)`) : String(Boolean(value.constant)),
 	math(name, values, context) {
@@ -341,6 +355,12 @@ export const double: Numbers = {
 		const constants = constantsOf([left, right]);
 		if (constants) return String(compareConstants(operator, constants[0] ?? 0, constants[1] ?? 0));
 		return `(${FLOAT_COMPARE[operator]} ${left.term} ${right.term})`;
+	},
+	same(left, right, isStrict) {
+		const constants = constantsOf([left, right]);
+		if (constants) return sameConstants(constants, isStrict);
+		const same = `(= ${left.term} ${right.term})`;
+		return isStrict ? same : or([same, `(fp.eq ${left.term} ${right.term})`]);
 	},
 	truthy: (value) =>
 		value.constant === undefined

@@ -335,6 +335,13 @@ class Printer {
 			return `${call.name}(${node.arguments.map((argument) => this.#expression(argument, scope)).join(", ")})`;
 		const values = (): string => node.arguments.map((argument) => this.#expression(argument, scope)).join(", ");
 		if (call?.kind === "assume") return `$.assume(${values()})`;
+		if (call?.kind === "assert" && call.equality) {
+			const [left, right, message] = node.arguments as [Expression, Expression, Expression?];
+			const args = [this.#expression(left, scope), this.#expression(right, scope)];
+			if (message) args.push(this.#message(message, scope));
+			return `$.judge(${this.#id(node)}, ${JSON.stringify(call.url)}, ${JSON.stringify(call.path)})(${args.join(", ")})`;
+		}
+
 		if (call?.kind === "assert") {
 			const [condition, message] = node.arguments;
 			return `$.assert(${this.#id(node)}, ${this.#expression(condition as Expression, scope)}${message ? `, ${this.#message(message, scope)}` : ""})`;

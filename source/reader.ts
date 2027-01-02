@@ -36,7 +36,7 @@ export type Entity
 
 export type Call
 	= | { kind: "any"; input: number }
-		| { kind: "assert"; url: string; path: string[] }
+		| { kind: "assert"; url: string; path: string[]; equality?: { isStrict: boolean; isNegated: boolean } }
 		| { kind: "assume" | "function" }
 		| { kind: "math"; name: string };
 
@@ -132,15 +132,16 @@ const NAMES: Partial<Record<AnyNode["type"], string>> = {
 	YieldExpression: "`yield`",
 };
 const INSTEAD: Record<string, string> = {
-	deepEqual: "===",
-	deepStrictEqual: "===",
-	equal: "===",
-	notDeepEqual: "!==",
-	notDeepStrictEqual: "!==",
-	notEqual: "!==",
-	notStrictEqual: "!==",
-	strictEqual: "===",
+	deepEqual: "equal",
+	deepStrictEqual: "strictEqual",
+	equal: "equal",
+	notDeepEqual: "notEqual",
+	notDeepStrictEqual: "notStrictEqual",
+	notEqual: "notEqual",
+	notStrictEqual: "notStrictEqual",
+	strictEqual: "strictEqual",
 };
+const EQUALITIES = new Set(["equal", "notEqual", "notStrictEqual", "strictEqual"]);
 const ASSERTIONS = new Set([
 	...Object.keys(INSTEAD),
 	"doesNotMatch",
@@ -1157,6 +1158,7 @@ export class Reader {
 		const { name, value } = key as { name?: string; value?: unknown };
 		const text = name ?? String(value);
 		if (key.type !== "PrivateIdentifier" && HIDDEN.has(text)) throw cannotRead(key, `\`.${text}\``);
+		if (text === "toString" || text === "valueOf") this.#run(key, `\`${text}\``);
 		this.#note(`.${text}`);
 	}
 
@@ -1571,16 +1573,33 @@ export class Reader {
 		this.reading.calls.set(node, { kind: "assert", url, path });
 		this.reading.assertions.push(node);
 		if (node.callee.start !== node.start) throw new Unknown("can't read parentheses around `assert.ok`", node);
+		const [left, right, note] = node.arguments;
+		if (
+			EQUALITIES.has(method)
+			&& left
+			&& right
+			&& node.arguments.length < 4
+			&& node.arguments.every(({ type }) => type !== "SpreadElement")
+		) {
+			const isStrict = [url, ...path].some((name) => /strict/i.test(name));
+			const equality = { isStrict, isNegated: method.startsWith("not") };
+			this.reading.calls.set(node, { kind: "assert", url, path, equality });
+			this.#expression(left, scope);
+			this.#expression(right, scope);
+			if (note) this.#message(note, scope);
+			return;
+		}
+
 		if (method !== "ok") {
 			if (!ASSERTIONS.has(method)) throw cannotRead(node, `\`assert.${method}\``);
 			this.reading.waits ||= method === "rejects" || method === "doesNotReject";
-			const operator = INSTEAD[method];
+			const instead = INSTEAD[method];
 			const sides = node.arguments.slice(0, 2).map((argument) => this.#program.textOf(argument));
 			this.#run(
 				node,
 				`\`assert.${method}\``,
-				operator && sides.length === 2
-					? `write \`assert.ok(${sides.join(` ${operator} `)})\``
+				instead && sides.length === 2
+					? `write \`assert.${instead}(${sides.join(", ")})\`${instead === method ? "" : ", or compare field by field if they're objects"}`
 					: "write it as `assert.ok(condition)`",
 			);
 			for (const argument of node.arguments) this.#expression(argument, scope);

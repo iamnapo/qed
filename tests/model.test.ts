@@ -220,6 +220,38 @@ for (const operator of [...ARITHMETIC, ...COMPARISONS, ...MATHS]) {
 	});
 }
 
+const valueFor = (value: number, numbers: Numbers): NumberValue =>
+	random() < 0.3
+		? numbers.constant(value)
+		: { type: "number", term: numbers === whole ? literal(value) : doubleLiteral(value) };
+
+for (const isStrict of [true, false]) {
+	const isSame = (left: number, right: number): boolean =>
+		Object.is(left, right) || (!isStrict && left === right);
+	await test(`both: equal, ${isStrict ? "strict" : "loose"}`, async () => {
+		const facts = Array.from({ length: ROUNDS * 2 }, (_, index) => {
+			const numbers = index % 2 === 0 ? whole : double;
+			const left = numbers === whole ? randomWhole() : randomDouble();
+			const other = numbers === whole ? randomWhole() : randomDouble();
+			const right = random() < 0.5 ? pick([left, -left]) : other;
+			const needs: string[] = [];
+			const sides = [valueFor(left, numbers), valueFor(right, numbers)] as const;
+			const term = numbers.same(...sides, isStrict, contextFor(needs));
+			const isUnsure
+				= isStrict
+					&& numbers === whole
+					&& left === 0
+					&& right === 0
+					&& sides.some(({ constant }) => constant === undefined);
+			return {
+				text: `${left} and ${right}`,
+				term: isUnsure ? `(not ${and(needs)})` : and([...needs, `(= ${term} ${isSame(left, right)})`]),
+			};
+		});
+		await check(facts, DOUBLES);
+	});
+}
+
 await test("whole numbers: rounding a division", async () => {
 	const facts = Array.from({ length: ROUNDS * 3 }, (_, index) => {
 		const operator = ["Math.ceil", "Math.floor", "Math.trunc"][index % 3]!;

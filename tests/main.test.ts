@@ -1,3 +1,4 @@
+import loose from "node:assert";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -143,6 +144,41 @@ await test(
 		assume(n >= 0);
 		assume(n <= 165_139);
 		assert.ok(maths.sumOfSquares(n) === (n * (n + 1) * (2 * n + 1)) / 6);
+	}),
+);
+
+await test(
+	"equal, when the sides are never 0",
+	proof(() => {
+		const n = any(int);
+		assume(n >= 1);
+		assume(n <= 165_139);
+		assert.equal(maths.sumOfSquares(n), (n * (n + 1) * (2 * n + 1)) / 6, "the sum of squares");
+		assert.notEqual(maths.sumOfSquares(n), 0);
+	}),
+);
+
+await test(
+	"equal tells 0 from -0, and NaN is equal to itself",
+	proof(() => {
+		const n = any(int);
+		const x = any(number);
+		const b = any(bigint);
+		assert.equal(n, n);
+		assert.strictEqual(x, x);
+		assert.notStrictEqual(n === 0 ? 0 : 1, -0);
+		assert.equal((b + 1n) ** 2n, b * b + 2n * b + 1n);
+		assert.notEqual(n, b);
+	}),
+);
+
+await test(
+	"equal from node:assert treats 0 and -0 as the same",
+	proof(() => {
+		const n = any(int);
+		const x = any(number);
+		loose.equal(n % 1, 0);
+		loose.equal(x, x);
 	}),
 );
 
@@ -300,6 +336,36 @@ await test("a cheater is shown with its inputs, the assertion and the values", a
 	assert.match(
 		message,
 		/\n {2}assert\.ok\(shown <= pages, "there is no such page"\);\n {2}at .*main\.test\.js:\d+:\d+\n\n {2}shown = 1$/,
+	);
+	assert.match(
+		await messageOf(
+			proof(() => {
+				const n = any(int);
+				assume(n >= 1 && n <= 9);
+				assert.equal(Math.min(n, 5), n, new RangeError("too large"));
+			}),
+		),
+		/^not true for n = 6: too large\n/,
+	);
+	assert.match(
+		await messageOf(
+			proof(() => {
+				const n = any(int);
+				assume(n >= 1 && n <= 9);
+				assert.equal(Math.min(n, 5), n, "too large");
+			}),
+		),
+		/^not true for n = 6: too large \(it's 5, not 6\)\n/,
+	);
+	assert.match(
+		await messageOf(
+			proof(() => {
+				const n = any(int);
+				assume(n >= 1 && n <= 9);
+				assert.deepEqual([Math.min(n, 5)], [n], "too large");
+			}),
+		),
+		/^not true for n = 6: too large \(it's \[ 5 \], not \[ 6 \]\)\n/,
 	);
 });
 
@@ -503,9 +569,27 @@ const unknown: [name: string, proved: Proof, message: RegExp][] = [
 		"another assertion",
 		proof(() => {
 			const n = any(int);
-			assert.equal(n, n);
+			assert.deepEqual(n, n);
 		}),
-		/can't read `assert\.equal`[^]*Try this: write `assert\.ok\(n === n\)`/,
+		/can't read `assert\.deepEqual`[^]*Try this: write `assert\.equal\(n, n\)`, or compare field by field/,
+	],
+	[
+		"a sum that may be -0",
+		proof(() => {
+			const n = any(int);
+			assume(n >= 0 && n <= MILLION);
+			assert.equal(sumTo(n), sumTo(n));
+		}),
+		/so `assert\.equal` may compare `0` with `-0`[^]*Try this: if that doesn't matter to you, use `assert\.ok\(a === b\)`/,
+	],
+	[
+		"a remainder that may be -0",
+		proof(() => {
+			const n = any(int);
+			assume(n >= 0 && n <= MILLION);
+			assert.notEqual(sumTo(n) % 1, -0);
+		}),
+		/may compare `0` with `-0`[^]*Try this: if that doesn't matter to you, use `assert\.ok\(a !== b\)`/,
 	],
 	[
 		"a variable from outside",
@@ -799,6 +883,19 @@ await test("counts the calls that go through a method of an array", async () => 
 			}),
 		),
 		/^I don't know: calls itself more than 1,000 deep for n = 1001/,
+	);
+	assert.match(
+		await messageOf(
+			proof(() => {
+				const n = any(int);
+				assume(n >= 0 && n <= 1500);
+				const deep = (left: number): unknown => ({
+					valueOf: () => (left === 0 ? 0 : 1 + (deep(left - 1) as number)),
+				});
+				assert.equal(1 + (deep(n) as number), n + 1);
+			}),
+		),
+		/^I don't know: calls itself more than 1,000 deep for n = \d+/,
 	);
 });
 

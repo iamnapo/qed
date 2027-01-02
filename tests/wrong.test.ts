@@ -1,3 +1,4 @@
+import loose from "node:assert";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -50,6 +51,18 @@ const wrong = {
 	"every number equals itself": proof(() => {
 		const x = any(number);
 		assert.ok(x === x);
+	}),
+	"dividing by 1 leaves 0": proof(() => {
+		const n = any(int);
+		assert.equal(n % 1, 0);
+	}),
+	"a rare -0 is 0": proof(() => {
+		const n = any(int);
+		assert.equal(n * 3 === 3_703_703_673 ? -0 : 0, 0);
+	}),
+	"a rare NaN isn't NaN": proof(() => {
+		const n = any(int);
+		loose.notEqual(n * 3 === 3_703_703_673 ? Number.NaN : 1, Number.NaN);
 	}),
 	"adding can be undone": proof(() => {
 		const a = any(number);

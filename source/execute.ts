@@ -525,6 +525,12 @@ export class Executor {
 		return this.#compare("===", left, right, state, node);
 	}
 
+	#same(isStrict: boolean, left: Value, right: Value, state: State, node: Node): string {
+		return left.type === "number" && right.type === "number"
+			? this.#numbers.same(left, right, isStrict, this.#context(state, node))
+			: this.#equal(isStrict ? "===" : "==", left, right, state, node);
+	}
+
 	async #binary(operator: string, left: Value, right: Value, state: State, node: Node): Promise<Value> {
 		return this.#each([left, right], state, node, ([a, b], inner) => {
 			const [one, other] = [a!, b!];
@@ -837,9 +843,28 @@ export class Executor {
 			throw new Unknown("can't turn an object into text with so many inputs", node, SMALLER);
 	}
 
+	#judge(test: string, state: State, node: Node): Value {
+		if (state.dead) return UNDEFINED;
+		if (this.#dry === 0) this.reaches.push({ node, facts: state.facts });
+		this.#need(state, test, "assert", "", node);
+		state.store.set(CHECKED, boolean("true"));
+		return UNDEFINED;
+	}
+
 	async #callExpression(node: CallExpression, env: Env, state: State): Promise<Value> {
 		const call = this.#options.reading.calls.get(node);
 		if (call?.kind === "any") return this.#input(call.input, state);
+		if (call?.kind === "assert" && call.equality) {
+			const { isNegated, isStrict } = call.equality;
+			const [left, right, message] = node.arguments as [Expression, Expression, Expression?];
+			const sides = [await this.#evaluate(left, env, state), await this.#evaluate(right, env, state)];
+			if (message) await this.#message(message, env, state);
+			const same = await this.#each(sides, state, node, ([a, b], inner) =>
+				boolean(this.#same(isStrict, a!, b!, inner, node)));
+			const term = same.type === "boolean" ? same.term : "false";
+			return this.#judge(this.#name(isNegated ? not(term) : term, "Bool"), state, node);
+		}
+
 		if (call?.kind === "assume" || call?.kind === "assert") {
 			const [condition, message] = node.arguments;
 			const test = await this.#test(condition as Expression, env, state);
@@ -850,10 +875,7 @@ export class Executor {
 				return UNDEFINED;
 			}
 
-			if (this.#dry === 0) this.reaches.push({ node, facts: state.facts });
-			this.#need(state, test, "assert", "", node);
-			state.store.set(CHECKED, boolean("true"));
-			return UNDEFINED;
+			return this.#judge(test, state, node);
 		}
 
 		const callee = call?.kind === "function" ? await this.#evaluate(node.callee as Expression, env, state) : undefined;

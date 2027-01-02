@@ -16,12 +16,26 @@ const inside = (name: string): unknown[] => {
 	return run.inputs;
 };
 
+/**
+Stands for every value of a type. List the inputs first, one per line.
+
+@example
+const page = any(int);
+const isOpen = any(boolean);
+*/
 export const any: <N extends keyof Types>(type: Type<N>) => Types[N] = () => {
 	const value = inside("any")[run.next];
 	run.next += 1;
 	return value as never;
 };
 
+/**
+Skips the inputs you don't care about. Put it before the code that uses them. A small range needs both ends.
+
+@example
+const n = any(int);
+assume(n >= 1 && n <= 300);
+*/
 export function assume(condition: unknown): asserts condition {
 	inside("assume");
 	if (condition) return;
@@ -32,6 +46,19 @@ export function assume(condition: unknown): asserts condition {
 const neverRan = (): Error =>
 	new Error("This proof never ran. Pass it to `test` itself: `test(\"…\", proof(() => { … }))`.");
 
+/**
+Proves that a rule holds for every input, or fails with an input that breaks it. Pass the result to `test`, or call it yourself.
+
+@example
+test(
+	"doubling gives an even number",
+	proof(() => {
+		const n = any(int);
+		assume(n >= 0 && n <= 1000);
+		assert.ok((n * 2) % 2 === 0);
+	}),
+);
+*/
 export const proof = (rule: () => Promise<void> | void): ((...context: unknown[]) => Promise<void>) => {
 	type Context = { diagnostic?: (message: string) => void; signal?: AbortSignal };
 	if (run.child) return () => Promise.resolve();

@@ -280,6 +280,11 @@ const proved: Record<string, Proof> = {
 		assert.equal(Object.keys(rest).length, first.length - 1);
 		assert.equal(groups.get(7)?.at(0)?.toFixed(2) ?? "none", "none");
 	}),
+	"a set from outside, without calling it": proof(() => {
+		const n = any(int);
+		assume(n >= 1 && n <= 40);
+		assert.equal(VOWELS.size + n, 5 + n);
+	}),
 	"labels, do … while, ??=, delete and typeof": proof(() => {
 		const n = any(int);
 		assume(n >= 1 && n <= 40);

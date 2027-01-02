@@ -235,7 +235,7 @@ When a test passes, it also prints what the proof relies on:
 
 Up to 100,000 combinations, you can write ordinary code. Strings, arrays, objects, classes, `async` functions and everything in `node:assert` work.
 
-Above that, stick to code that calculates and decides. You can use numbers, bigints, booleans, objects that don't change, conditions, loops, recursion, `try` and `assert.ok`.
+Above that, stick to code that calculates and decides. You can use numbers, bigints, booleans, objects that don't change, conditions, loops, recursion, `try`, `assert.ok`, `assert.equal`, `assert.notEqual`, `assert.strictEqual` and `assert.notStrictEqual`.
 
 The known limits:
 

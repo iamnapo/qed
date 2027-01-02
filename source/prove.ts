@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { changed, LOCAL, placeNow, textOf } from "./builtins.ts";
 import { Executor, type Claim } from "./execute.ts";
 import { boxesOf, countOf, listsOf, samplesOf, type Box, type Rows } from "./inputs.ts";
-import { double, DOUBLES, whole, type Numbers } from "./model.ts";
+import { double, DOUBLES, whole, ZERO, type Numbers } from "./model.ts";
 import { findRule, placeOf, Program, Reader, Unknown, type Input, type Reading } from "./reader.ts";
 import { changedBy, mustBeReal, outsideOf, Replaced, textsIn, type Outside } from "./real.ts";
 import { replayOf, type Replay } from "./replay.ts";
@@ -310,7 +310,8 @@ const describeClaim = (program: Program, claim: Claim): string => {
 	if (claim.kind === "throw") return `can't rule out that this throws ${claim.why}`;
 	if (claim.kind === "reach") return "can't show that every input reaches an assertion";
 	if (claim.kind === "ends") return claim.why;
-	const code = `\`${program.textOf(claim.node)}\``;
+	const { callee } = claim.node as Extract<Expression, { type: "CallExpression" }>;
+	const code = `\`${program.textOf(claim.why === ZERO ? callee : claim.node)}\``;
 	return claim.loose
 		? `can't follow every path, so ${code} ${claim.why.replace("can", "may")}`
 		:	`${code} ${claim.why}`;
@@ -351,10 +352,15 @@ class Attempt {
 				found.values.map((text, index) => this.#toInput(text, index)),
 			);
 		const gaveUp = found.answer === "unknown" ? ": Z3 gave up" : "";
-		const tip
-			= claim.kind === "whole" && !claim.loose
-				? "`assume` a smaller range, so that every step gives a whole number up to 2^53"
-				:	"`assume` a smaller range: with at most 100,000 combinations, every one is run";
+		let tip = "`assume` a smaller range: with at most 100,000 combinations, every one is run";
+		if (claim.why === ZERO) {
+			const call = reading.calls.get(claim.node);
+			const operator = call?.kind === "assert" && call.equality?.isNegated ? "!==" : "===";
+			tip = `if that doesn't matter to you, use \`assert.ok(a ${operator} b)\``;
+		} else if (claim.kind === "whole" && !claim.loose) {
+			tip = "`assume` a smaller range, so that every step gives a whole number up to 2^53";
+		}
+
 		throw new Unknown(`${describeClaim(program, claim)}${gaveUp}`, claim.node, tip);
 	}
 
@@ -527,8 +533,15 @@ const mustBeReadable = (program: Program, reading: Reading, values: readonly unk
 				constant.node,
 				"from outside, a proof can use plain objects, arrays, maps, sets, strings, numbers and bigints of a normal size",
 			);
-		if (!reading.runOnly && !("value" in value) && index < reading.direct.constants)
-			throw new Unknown("can't read an object with so many inputs", constant.node, "`assume` a smaller range");
+		if (!reading.runOnly && !("value" in value) && index < reading.direct.constants) {
+			reading.runOnly = new Unknown(
+				"can't read an object with so many inputs",
+				constant.node,
+				"`assume` a smaller range",
+			);
+			reading.shared = true;
+		}
+
 		unchanged(constant.name, constant.node);
 		names.add(`\`${constant.name || "the default export"}\``);
 	}
@@ -601,7 +614,7 @@ const decide = async (
 			{ cause: placeOf(rule) },
 		);
 	const mustBeTheSame = await mustStayReal(program, reading, runner, real);
-	const partial = proofOf(program, site.url, reading, code, runner, real);
+	let partial = proofOf(program, site.url, reading, code, runner, real);
 	const replayed = async (rows: unknown[][]): Promise<ReplayReport> => {
 		const report = await runner.replay(
 			{ ...partial.replay.copy, certain: false, recursive: reading.recursive, steps: REPLAY_STEPS / 20, rows },
@@ -621,6 +634,7 @@ const decide = async (
 	};
 
 	let traces = await replayed([]);
+	if (reading.runOnly) partial = proofOf(program, site.url, reading, code, runner, real);
 	const constants = new Map(reading.constants.map(({ node }, index) => [node, traces.constants[index]]));
 	const proof: Proof = { ...partial, boxes: boxesOf(reading, constants) };
 	if (countOf(proof.boxes) <= MOST_RUNS) {
